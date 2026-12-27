@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>الجيم</title>
+<style>
+ body{font-family:-apple-system,Arial;background:#111;color:#eee;margin:0;padding:16px 16px 90px;max-width:600px;margin:auto}
+ h2{margin:18px 0 8px}
+ input,select,button{width:100%;padding:12px;margin:4px 0;border-radius:8px;border:1px solid #333;background:#222;color:#eee;font-size:16px;box-sizing:border-box}
+ button{background:#2e7d32;border:none;font-weight:bold}
+ button.grey{background:#333}
+ button.red{background:#8e2b2b}
+ .row{display:flex;gap:8px}
+ .dayCard{position:relative;border-radius:12px;overflow:hidden;margin:10px 0;background:#1b1b1b;min-height:80px}
+ .dayCard img{width:100%;height:170px;object-fit:cover;display:block}
+ .dayInfo{display:flex;justify-content:space-between;align-items:center;padding:12px}
+ .card{background:#1b1b1b;padding:12px;border-radius:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:10px}
+ .big{font-size:18px;font-weight:bold}
+ .small{color:#999;font-size:14px}
+ .tap{cursor:pointer}
+ .thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;background:#333}
+ .nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#1b1b1b;border-top:1px solid #333}
+ .nav div{flex:1;text-align:center;padding:16px 4px;font-size:16px}
+ .nav .on{color:#4caf50;font-weight:bold}
+ .chartBox{background:#1b1b1b;border-radius:8px;padding:10px;margin:10px 0;overflow-x:auto}
+ canvas{background:#111;border-radius:8px;display:block}
+ .legend{display:flex;gap:16px;margin:4px 0 8px;font-size:14px}
+ .legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle;margin-left:4px}
+ .pick{display:flex;align-items:center;gap:8px;padding:8px;background:#1b1b1b;border-radius:8px;margin:4px 0}
+ .result{text-align:center;background:#1b1b1b;border-radius:8px;padding:16px;margin:10px 0}
+ a{color:#e57373;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="nav">
+ <div id="n1" onclick="go('days')">الأيام</div>
+ <div id="n2" onclick="go('exs')">التمارين</div>
+ <div id="n3" onclick="go('hist')">السجل</div>
+</div>
+
+<script>
+// ---------- البيانات ----------
+let exs=JSON.parse(localStorage.g_exs||'[]');     // {id,name,img}
+let days=JSON.parse(localStorage.g_days||'[]');   // {id,name,ex:[ids]}
+let logs=JSON.parse(localStorage.g_logs||'[]');   // {ex,w,r,d,t,day}
+let sessions=JSON.parse(localStorage.g_sess||'[]'); // {day,d,vol}
+function store(){
+ localStorage.g_exs=JSON.stringify(exs);
+ localStorage.g_days=JSON.stringify(days);
+ localStorage.g_logs=JSON.stringify(logs);
+ localStorage.g_sess=JSON.stringify(sessions);
+}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function exById(id){return exs.find(e=>e.id===id)}
+function lastLog(id){let a=logs.filter(l=>l.ex===id);return a[a.length-1]}
+function today(){return new Date().toISOString().slice(0,10)}
+
+// ---------- التنقل ----------
+let page='days', arg=null, backDay=null;
+function go(p,a){page=p;arg=a||null;render()}
+function render(){
+ ['n1','n2','n3'].forEach(i=>document.getElementById(i).className='');
+ let tab={days:'n1',dayEdit:'n1',dayRun:'n1',exRun:'n1',result:'n1',exs:'n2',hist:'n3'}[page];
+ document.getElementById(tab).className='on';
+ ({days:pDays,dayEdit:pDayEdit,dayRun:pDayRun,exRun:pExRun,result:pResult,exs:pExs,hist:pHist})[page]();
+ window.scrollTo(0,0);
+}
+
+// ---------- صفحة الأيام ----------
+function pDays(){
+ app.innerHTML=`<h2>أيام التمرين</h2>
+ ${days.map(d=>`<div class="dayCard tap" onclick="backDay='${d.id}';go('dayRun','${d.id}')">${d.img?`<img src="${d.img}">`:''}<div class="dayInfo"><div><div class="big">${d.name}</div><div class="small">${d.ex.length} تمارين</div></div><a onclick="event.stopPropagation();go('dayEdit','${d.id}')">تعديل</a></div></div>`).join('')||'<div class="small">لسه مفيش أيام. أضف أول يوم.</div>'}
+ <button onclick="go('dayEdit')">+ إضافة يوم</button>`;
+}
+
+// ---------- إضافة / تعديل يوم ----------
+function pDayEdit(){
+ let d=arg?days.find(x=>x.id===arg):{id:'',name:'',ex:[]};
+ window._sel=[...d.ex];
+ app.innerHTML=`<h2>${arg?'تعديل اليوم':'يوم جديد'}</h2>
+ <input id="dn" placeholder="اسم اليوم، مثلا ظهر أول" value="${d.name}">
+ <div class="small">صورة اليوم (اختياري)</div>
+ <input id="dimg" type="file" accept="image/*">
+ <h2>اختار التمارين بالترتيب</h2>
+ <div class="small">دوس على التمرين بالترتيب اللي هتلعبه بيه. الرقم بيظهر جنبه.</div>
+ <div id="picks"></div>
+ ${exs.length?'':'<div class="small">مفيش تمارين لسه. روح صفحة التمارين الأول وضيف.</div>'}
+ <button onclick="saveDay('${d.id}')">حفظ</button>
+ ${arg?`<button class="red" onclick="delDay('${d.id}')">حذف اليوم</button>`:''}
+ <button class="grey" onclick="go('days')">رجوع</button>`;
+ drawPicks();
+}
+function drawPicks(){
+ picks.innerHTML=exs.map(e=>{
+  let n=_sel.indexOf(e.id)+1;
+  return `<div class="pick tap" onclick="togglePick('${e.id}')"><b style="width:28px">${n||''}</b>${e.img?`<img class="thumb" src="${e.img}">`:''}<span class="big" style="${n?'color:#4caf50':''}">${e.name}</span></div>`;
+ }).join('');
+}
+function togglePick(id){
+ let i=_sel.indexOf(id);
+ i>=0?_sel.splice(i,1):_sel.push(id);
+ drawPicks();
+}
+function saveDay(id){
+ let n=dn.value.trim();
+ if(!n)return;
+ let f=dimg.files[0];
+ let fin=img=>{
+  if(id){let d=days.find(x=>x.id===id);d.name=n;d.ex=_sel;if(img)d.img=img}
+  else days.push({id:uid(),name:n,ex:_sel,img:img||''});
+  store();go('days');
+ };
+ f?shrink(f,fin):fin('');
+}
+function delDay(id){
+ if(!confirm('تمسح اليوم ده؟ التمارين وسجلها مش هتتمسح.'))return;
+ days=days.filter(d=>d.id!==id);store();go('days');
+}
+
+// ---------- صفحة اليوم: قايمة التمارين ----------
+function pDayRun(){
+ let d=days.find(x=>x.id===arg);
+ app.innerHTML=`<h2>${d.name}</h2>
+ ${d.ex.map(id=>{
+  let e=exById(id);if(!e)return '';
+  let l=lastLog(id);
+  return `<div class="card tap" onclick="go('exRun','${id}')"><div style="display:flex;align-items:center;gap:10px">${e.img?`<img class="thumb" src="${e.img}">`:''}<div><div class="big">${e.name}</div><div class="small">${l?`آخر مرة: ${l.w} كجم × ${l.r} (${l.d})`:'لسه ما اتسجلش'}</div></div></div></div>`;
+ }).join('')}
+ <button onclick="finishDay('${d.id}')">إنهيت التمرين</button>
+ <button class="grey" onclick="go('days')">رجوع</button>`;
+}
+
+// ---------- صفحة تسجيل تمرين ----------
+function pExRun(){
+ let e=exById(arg);
+ // آخر جلسة قبل النهاردة عشان نعرض أرقامها
+ let before=logs.filter(l=>l.ex===arg&&l.d!==today());
+ let l=before[before.length-1]||lastLog(arg);
+ let todays=logs.map((x,i)=>({x,i})).filter(o=>o.x.ex===arg&&o.x.d===today());
+ app.innerHTML=`<h2>${e.name}</h2>
+ ${e.img?`<img src="${e.img}" style="width:100%;max-height:200px;object-fit:cover;border-radius:8px">`:''}
+ <div class="card"><div><div class="small">آخر مرة</div><div class="big">${l?`${l.w} كجم × ${l.r} عدة`:'لسه ما اتسجلش'}</div>${l?`<div class="small">${l.d}</div>`:''}</div></div>
+ <div class="row"><input id="w" type="number" inputmode="decimal" placeholder="الوزن كجم" value="${l?l.w:''}"><input id="r" type="number" inputmode="numeric" placeholder="العدات" value="${l?l.r:''}"></div>
+ <button onclick="saveSet('${arg}')">تسجيل مجموعة</button>
+ <h2>النهاردة</h2>
+ ${todays.map((o,k)=>`<div class="card"><span>مجموعة ${k+1}</span><span>${o.x.w} كجم × ${o.x.r} <a onclick="delLog(${o.i})">✕</a></span></div>`).join('')||'<div class="small">لسه ما سجلتش النهاردة</div>'}
+ <h2>تطور التمرين</h2>
+ <div id="chartHere"></div>
+ <button class="grey" onclick="go('dayRun','${backDay}')">رجوع لليوم</button>`;
+ chartHere.appendChild(makeChart(arg));
+}
+function saveSet(id){
+ if(!w.value||!r.value)return;
+ logs.push({ex:id,w:+w.value,r:+r.value,d:today(),t:Date.now(),day:backDay});
+ store();render();
+}
+function delLog(i){logs.splice(i,1);store();render()}
+
+// ---------- إنهاء اليوم والمقارنة ----------
+function volOf(dayId,date){
+ return logs.filter(l=>l.day===dayId&&l.d===date).reduce((s,l)=>s+l.w*l.r,0);
+}
+function finishDay(dayId){
+ let vol=volOf(dayId,today());
+ if(!vol){alert('لسه ما سجلتش حاجة النهاردة في اليوم ده');return}
+ sessions=sessions.filter(s=>!(s.day===dayId&&s.d===today()));
+ let prev=sessions.filter(s=>s.day===dayId&&s.d<today()).sort((a,b)=>a.d<b.d?-1:1).pop();
+ sessions.push({day:dayId,d:today(),vol});
+ store();
+ go('result',JSON.stringify({day:dayId,vol,prev:prev?prev.vol:0,prevD:prev?prev.d:''}));
+}
+function pResult(){
+ let o=JSON.parse(arg);
+ let d=days.find(x=>x.id===o.day);
+ let txt,pct=0,col='#4caf50';
+ if(!o.prev){txt='ده أول تمرين مسجل لليوم ده. ده هيبقى المقارنة الجاية.';pct=100;col='#2196f3'}
+ else{
+  pct=Math.round(o.vol/o.prev*100);
+  let diff=pct-100;
+  col=diff>=0?'#4caf50':'#e53935';
+  txt=diff>0?`أحسن من ${o.prevD} بنسبة ${diff}%`:diff<0?`أضعف من ${o.prevD} بنسبة ${-diff}%`:`زي ${o.prevD} بالظبط`;
+ }
+ app.innerHTML=`<h2>${d.name}</h2>
+ <div class="result"><canvas id="ring" width="260" height="260" style="margin:auto"></canvas>
+ <div class="big" style="margin-top:10px">${txt}</div>
+ <div class="small">الحجم الكلي النهاردة: ${o.vol} كجم${o.prev?` | المرة اللي فاتت: ${o.prev} كجم`:''}</div></div>
+ <button onclick="go('days')">تمام</button>`;
+ let g=ring.getContext('2d'),c=130,R=100;
+ g.lineWidth=22;g.lineCap='round';
+ g.strokeStyle='#2a2a2a';g.beginPath();g.arc(c,c,R,0,7);g.stroke();
+ g.strokeStyle=col;g.beginPath();
+ g.arc(c,c,R,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.min(pct,100)/100);g.stroke();
+ g.fillStyle='#eee';g.font='bold 44px Arial';g.textAlign='center';g.textBaseline='middle';
+ g.fillText(pct+'%',c,c);
+}
+
+// ---------- صفحة التمارين ----------
+function pExs(){
+ app.innerHTML=`<h2>تمرين جديد</h2>
+ <input id="newEx" placeholder="اسم التمرين">
+ <input id="newImg" type="file" accept="image/*">
+ <button onclick="addEx()">إضافة التمرين</button>
+ <h2>كل التمارين</h2>
+ ${exs.map(e=>`<div class="card"><div style="display:flex;align-items:center;gap:10px">${e.img?`<img class="thumb" src="${e.img}">`:''}<span class="big">${e.name}</span></div><a onclick="delEx('${e.id}')">حذف</a></div>`).join('')||'<div class="small">لسه مفيش تمارين.</div>'}`;
+}
+function shrink(file,cb){
+ let fr=new FileReader();
+ fr.onload=ev=>{let im=new Image();im.onload=()=>{
+  let s=300/Math.max(im.width,im.height,300),cv=document.createElement('canvas');
+  cv.width=im.width*s;cv.height=im.height*s;
+  cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+  cb(cv.toDataURL('image/jpeg',0.7))};im.src=ev.target.result};
+ fr.readAsDataURL(file);
+}
+function addEx(){
+ let n=newEx.value.trim();
+ if(!n||exs.some(e=>e.name===n))return;
+ let f=newImg.files[0];
+ let done=img=>{exs.push({id:uid(),name:n,img:img||''});store();render()};
+ f?shrink(f,done):done('');
+}
+function delEx(id){
+ if(!confirm('تمسح التمرين ده وكل سجله؟'))return;
+ exs=exs.filter(e=>e.id!==id);
+ logs=logs.filter(l=>l.ex!==id);
+ days.forEach(d=>d.ex=d.ex.filter(x=>x!==id));
+ store();render();
+}
+
+// ---------- صفحة السجل ----------
+function pHist(){
+ app.innerHTML=`<h2>تطور التمارين</h2>
+ <div id="allCharts"></div>
+ <h2>السجل بالتواريخ</h2>
+ ${logs.map((l,i)=>({l,i})).reverse().map(o=>{let e=exById(o.l.ex);return `<div class="card"><span>${o.l.d} - ${e?e.name:'؟'}</span><span>${o.l.w} كجم × ${o.l.r} <a onclick="delLog(${o.i})">✕</a></span></div>`}).join('')}`;
+ if(!exs.length)allCharts.innerHTML='<div class="small">لسه مفيش تمارين.</div>';
+ exs.forEach(e=>{
+  let box=document.createElement('div');box.className='chartBox';
+  box.innerHTML=`<div class="big">${e.name}</div>`;
+  box.appendChild(makeChart(e.id));
+  allCharts.appendChild(box);
+ });
+}
+
+// ---------- الرسم البياني بالأعمدة ----------
+// كل تاريخ = عمودين: أزرق للوزن (أعلى وزن في اليوم ده) وأحمر للعدات (عدات المجموعة دي)
+function makeChart(id){
+ let wrap=document.createElement('div');
+ let all=logs.filter(l=>l.ex===id);
+ // نجمع حسب التاريخ: نختار أثقل مجموعة في اليوم
+ let byDate={};
+ all.forEach(l=>{
+  let o=byDate[l.d];
+  if(!o||l.w>o.w||(l.w===o.w&&l.r>o.r))byDate[l.d]={d:l.d,w:l.w,r:l.r};
+ });
+ let pts=Object.values(byDate).sort((a,b)=>a.d<b.d?-1:1);
+ wrap.innerHTML=`<div class="legend"><span><i style="background:#2196f3"></i>الوزن (كجم)</span><span><i style="background:#e53935"></i>العدات</span></div>`;
+ let slot=90,H=240,padL=10,padB=30,padT=24;
+ let W=Math.max(320,pts.length*slot+padL*2);
+ let cv=document.createElement('canvas');
+ cv.width=W;cv.height=H;cv.style.width=W+'px';cv.style.height=H+'px';
+ wrap.appendChild(cv);
+ let g=cv.getContext('2d');
+ g.textAlign='center';g.font='13px Arial';
+ // خطوط الشبكة الأفقية والرأسية
+ g.strokeStyle='#262626';g.lineWidth=1;
+ let plotH=H-padB-padT;
+ for(let k=0;k<=4;k++){let y=padT+k*plotH/4;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()}
+ pts.forEach((p,i)=>{let x=padL+i*slot;g.beginPath();g.moveTo(x,padT);g.lineTo(x,H-padB);g.stroke()});
+ if(!pts.length){g.fillStyle='#888';g.fillText('لسه مفيش تسجيلات',W/2,H/2);return wrap}
+ let maxW=Math.max(...pts.map(p=>p.w))||1;
+ let maxR=Math.max(...pts.map(p=>p.r))||1;
+ let bw=28;
+ pts.forEach((p,i)=>{
+  let cx=padL+i*slot+slot/2;
+  let hw=p.w/maxW*plotH, hr=p.r/maxR*plotH;
+  // أزرق الوزن
+  g.fillStyle='#2196f3';g.fillRect(cx-bw-2,H-padB-hw,bw,hw);
+  g.fillStyle='#eee';g.fillText(p.w,cx-bw/2-2,H-padB-hw-6);
+  // أحمر العدات
+  g.fillStyle='#e53935';g.fillRect(cx+2,H-padB-hr,bw,hr);
+  g.fillStyle='#eee';g.fillText(p.r,cx+bw/2+2,H-padB-hr-6);
+  // التاريخ تحت
+  g.fillStyle='#999';g.fillText(p.d.slice(5),cx,H-10);
+ });
+ return wrap;
+}
+
+render();
+</script>
+</body>
+</html>
